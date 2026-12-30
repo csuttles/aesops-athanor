@@ -1,4 +1,26 @@
-javascript
+const STORAGE_KEYS = {
+  BANK: 'athanor.rhymeBank.v1',
+  SCRATCHPAD: 'athanor.scratchpad.v1',
+};
+
+function loadSavedBank() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.BANK);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadSavedScratchpad() {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.SCRATCHPAD) || '';
+  } catch {
+    return '';
+  }
+}
+
 function athanorApp() {
   return {
     query: '',
@@ -7,8 +29,8 @@ function athanorApp() {
     groups: {},
     selected: null,
     newTag: '',
-    bank: [],
-    scratchpad: '',
+    bank: loadSavedBank(),
+    scratchpad: loadSavedScratchpad(),
     filters: {
       rhyme_with: '',
       assonance_with: '',
@@ -21,6 +43,23 @@ function athanorApp() {
 
     init() {
       this.runSearch();
+    },
+
+    saveBank() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.BANK, JSON.stringify(this.bank));
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+
+    saveScratchpad(text) {
+      this.scratchpad = text;
+      try {
+        localStorage.setItem(STORAGE_KEYS.SCRATCHPAD, text);
+      } catch {
+        // Ignore storage quota errors
+      }
     },
 
     async runSearch() {
@@ -60,7 +99,18 @@ function athanorApp() {
     pinWord(word) {
       if (!this.bank.includes(word)) {
         this.bank.push(word);
+        this.saveBank();
       }
+    },
+
+    unpinWord(word) {
+      this.bank = this.bank.filter((w) => w !== word);
+      this.saveBank();
+    },
+
+    clearBank() {
+      this.bank = [];
+      this.saveBank();
     },
 
     async addCustomTag() {
@@ -93,3 +143,4 @@ function athanorApp() {
     },
   };
 }
+

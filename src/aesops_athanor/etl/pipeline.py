@@ -1,5 +1,6 @@
 import argparse
 import gzip
+from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -22,7 +23,7 @@ console = Console()
 
 
 class AthanorEtlPipeline:
-    """Coordinates Extraction, Transformation, Checkpointing, and MongoDB Loading."""
+    """Coordinates Extraction, Graph Expansion, Transformation, Checkpointing, and MongoDB Loading."""
 
     def __init__(
         self,
@@ -31,23 +32,47 @@ class AthanorEtlPipeline:
         transformer: LexemeTransformer,
         loader: MongoBulkLoader,
         checkpoint_writer: NdjsonCheckpointWriter | None = None,
+        base_adjacency: dict[str, dict[str, float]] | None = None,
     ) -> None:
         self._extractor = extractor
         self._wordnet = wordnet
         self._transformer = transformer
         self._loader = loader
         self._checkpoint = checkpoint_writer
+        self._base_adjacency = base_adjacency or {}
+
+    def _build_combined_adjacency(self, enriched_records: list[RawLexemeData]) -> dict[str, dict[str, float]]:
+        merged: dict[str, dict[str, float]] = defaultdict(dict)
+        for src, targets in self._base_adjacency.items():
+            for dst, weight in targets.items():
+                merged[src][dst] = max(merged[src].get(dst, 0.0), weight)
+
+        for record in enriched_records:
+            for target, weight in record.weighted_edges.items():
+                if weight >= 0.7:
+                    merged[record.word][target] = max(merged[record.word].get(target, 0.0), weight)
+                    merged[target][record.word] = max(merged[target].get(record.word, 0.0), round(weight * 0.85, 3))
+
+        return dict(merged)
 
     def stream_transformed(self) -> Iterator[WordEntry]:
-        for raw in self._extractor.extract():
-            enriched = self._wordnet.enrich(raw)
+        enriched_records = [
+            self._wordnet.enrich(raw)
+            for raw in track(self._extractor.extract(), description="Extracting & enriching lexemes...")
+        ]
+
+        combined_adjacency = self._build_combined_adjacency(enriched_records)
+        if combined_adjacency:
+            self._transformer._graph_expander = AssociativeGraphExpander(adjacency=combined_adjacency)
+
+        for enriched in track(enriched_records, description="Distilling phonetics & associations..."):
             try:
                 yield self._transformer.transform(enriched)
             except (ValueError, LookupError):
                 continue
 
     def run(self) -> int:
-        entries = list(track(self.stream_transformed(), description="Distilling lexemes..."))
+        entries = list(self.stream_transformed())
         if self._checkpoint is not None:
             saved = self._checkpoint.write(entries)
             console.print(f"[cyan]Checkpoint saved:[/cyan] {saved} entries written.")
@@ -77,6 +102,7 @@ def run_seed(args: argparse.Namespace) -> None:
         transformer=transformer,
         loader=MongoBulkLoader(collection=collection),
         checkpoint_writer=NdjsonCheckpointWriter(args.checkpoint_path),
+        base_adjacency=adjacency,
     )
     pipeline.run()
 
@@ -85,12 +111,18 @@ def run_enrich_words(args: argparse.Namespace) -> None:
     words = [line.strip().lower() for line in args.words_file.read_text(encoding="utf-8").splitlines() if line.strip()]
     engine = PhoneticEngine(use_g2p_fallback=True)
     wordnet = WordNetEnricher(auto_download=True)
-    transformer = LexemeTransformer(phonetic_engine=engine)
 
-    entries: list[WordEntry] = []
-    for word in words:
-        raw = wordnet.enrich(RawLexemeData(word=word))
-        entries.append(transformer.transform(raw))
+    enriched_records = [wordnet.enrich(RawLexemeData(word=word)) for word in words]
+    adjacency: dict[str, dict[str, float]] = defaultdict(dict)
+    for rec in enriched_records:
+        for dst, weight in rec.weighted_edges.items():
+            adjacency[rec.word][dst] = weight
+
+    transformer = LexemeTransformer(
+        phonetic_engine=engine,
+        graph_expander=AssociativeGraphExpander(adjacency=dict(adjacency)),
+    )
+    entries = [transformer.transform(rec) for rec in enriched_records]
 
     client: MongoClient = MongoClient(args.mongo_uri)
     loader = MongoBulkLoader(client[args.db_name]["lexemes"])
@@ -119,7 +151,6 @@ def app() -> None:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # seed subcommand
     seed_parser = subparsers.add_parser("seed", help="Run full ETL into MongoDB")
     seed_parser.add_argument("--mongo-uri", default="mongodb://localhost:27017", help="MongoDB connection URI")
     seed_parser.add_argument("--db-name", default="aesops_athanor", help="Target MongoDB database")
@@ -133,14 +164,12 @@ def app() -> None:
     seed_parser.add_argument("--limit", type=int, default=None, help="Optional word cap for fast local dev seeding")
     seed_parser.set_defaults(func=run_seed)
 
-    # enrich-words subcommand
     enrich_parser = subparsers.add_parser("enrich-words", help="Ingest custom vocabulary list")
     enrich_parser.add_argument("words_file", type=Path, help="Newline-delimited list of custom words")
     enrich_parser.add_argument("--mongo-uri", default="mongodb://localhost:27017")
     enrich_parser.add_argument("--db-name", default="aesops_athanor")
     enrich_parser.set_defaults(func=run_enrich_words)
 
-    # restore-checkpoint subcommand
     restore_parser = subparsers.add_parser("restore-checkpoint", help="Load pre-distilled NDJSON checkpoint")
     restore_parser.add_argument(
         "checkpoint_path",

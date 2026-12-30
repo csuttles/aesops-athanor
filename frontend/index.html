@@ -330,6 +330,7 @@
       newTag: document.getElementById('new-tag-input'),
       bank: document.getElementById('bank-container'),
       clearBank: document.getElementById('clear-bank-btn'),
+      scratchpad: document.getElementById('scratchpad'),
     };
 
     function syncStateFromInputs() {
@@ -370,7 +371,7 @@
         removeBtn.type = 'button';
         removeBtn.textContent = '×';
         removeBtn.onclick = () => {
-          state.bank = state.bank.filter((w) => w !== word);
+          state.unpinWord(word);
           renderBank();
         };
         chip.append(label, removeBtn);
@@ -498,10 +499,28 @@
     });
 
     els.clearBank.addEventListener('click', () => {
-      state.bank = [];
+      state.clearBank();
       renderBank();
     });
 
+    els.scratchpad.value = state.scratchpad;
+    els.scratchpad.addEventListener('input', (e) => {
+      state.saveScratchpad(e.target.value);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if ((e.key === '/' && !isTyping) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        els.query.focus();
+        els.query.select();
+      } else if (e.key === 'Escape' && isTyping) {
+        document.activeElement.blur();
+      }
+    });
+
+    renderBank();
     executeSearch();
   </script>
 </body>

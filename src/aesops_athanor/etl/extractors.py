@@ -13,6 +13,20 @@ import cmudict
 import nltk
 from nltk.corpus import wordnet as wn
 
+_STOPWORDS: frozenset[str] = frozenset({
+    "a", "an", "the", "of", "in", "on", "at", "to", "for", "with", "by",
+    "as", "is", "are", "was", "were", "be", "been", "being", "or", "and",
+    "that", "which", "who", "whom", "whose", "from", "into", "onto", "upon",
+    "about", "above", "below", "between", "through", "during", "before",
+    "after", "under", "over", "again", "further", "then", "once", "here",
+    "there", "when", "where", "why", "how", "all", "any", "both", "each",
+    "few", "more", "most", "other", "some", "such", "no", "nor", "not",
+    "only", "own", "same", "so", "than", "too", "very", "can", "will",
+    "just", "should", "now", "used", "especially", "usually", "often",
+    "having", "making", "causing", "consisting", "relating", "pertaining",
+    "characterized", "something", "someone", "person", "thing", "act", "state",
+})
+
 
 @dataclass(slots=True)
 class RawLexemeData:
@@ -61,7 +75,7 @@ class CmuDictExtractor(BaseExtractor):
 
 
 class WordNetEnricher:
-    """Enriches RawLexemeData with WordNet definitions, synonyms, and part-whole meronyms."""
+    """Enriches RawLexemeData with rich WordNet definitions, synonyms, and semantic neighbors."""
 
     def __init__(self, auto_download: bool = True) -> None:
         if auto_download:
@@ -75,28 +89,63 @@ class WordNetEnricher:
             nltk.download("wordnet", quiet=True)
             nltk.download("omw-1.4", quiet=True)
 
+    @staticmethod
+    def _clean_term(raw: str) -> str:
+        return raw.replace("_", " ").lower().strip()
+
+    @classmethod
+    def _extract_definition_keywords(cls, definition: str) -> list[str]:
+        tokens = re.findall(r"[a-z]{4,}", definition.lower())
+        return [tok for tok in tokens if tok not in _STOPWORDS][:6]
+
     def enrich(self, record: RawLexemeData) -> RawLexemeData:
         synsets = wn.synsets(record.word)
         if not synsets:
             return record
 
         record.sources.add("wordnet")
-        for syn in synsets[:4]:
+        for syn in synsets[:8]:
             definition = syn.definition()
             if definition and definition not in record.definitions:
                 record.definitions.append(definition)
+                for kw in self._extract_definition_keywords(definition):
+                    if kw != record.word:
+                        record.weighted_edges[kw] = max(record.weighted_edges.get(kw, 0.0), 0.55)
 
-            for lemma in syn.lemma_names():
-                clean_lemma = lemma.replace("_", " ").lower()
-                if clean_lemma != record.word:
+            for lemma_obj in syn.lemmas():
+                clean_lemma = self._clean_term(lemma_obj.name())
+                if clean_lemma and clean_lemma != record.word:
                     record.direct_links.add(clean_lemma)
                     record.weighted_edges[clean_lemma] = max(record.weighted_edges.get(clean_lemma, 0.0), 1.0)
 
-            for related_syn in (*syn.part_meronyms(), *syn.substance_meronyms(), *syn.hypernyms()[:2]):
+                for antonym in lemma_obj.antonyms():
+                    clean_ant = self._clean_term(antonym.name())
+                    if clean_ant and clean_ant != record.word:
+                        record.direct_links.add(clean_ant)
+                        record.weighted_edges[clean_ant] = max(record.weighted_edges.get(clean_ant, 0.0), 0.85)
+
+                for deriv in lemma_obj.derivationally_related_forms():
+                    clean_deriv = self._clean_term(deriv.name())
+                    if clean_deriv and clean_deriv != record.word:
+                        record.weighted_edges[clean_deriv] = max(record.weighted_edges.get(clean_deriv, 0.0), 0.8)
+
+            neighbor_synsets = (
+                *syn.hypernyms()[:3],
+                *syn.hyponyms()[:4],
+                *syn.part_meronyms()[:3],
+                *syn.substance_meronyms()[:3],
+                *syn.member_holonyms()[:2],
+                *syn.part_holonyms()[:2],
+                *syn.topic_domains()[:3],
+                *syn.similar_tos()[:3],
+                *syn.also_sees()[:3],
+            )
+            for related_syn in neighbor_synsets:
                 for lemma in related_syn.lemma_names():
-                    clean_lemma = lemma.replace("_", " ").lower()
-                    if clean_lemma != record.word:
-                        record.weighted_edges[clean_lemma] = max(record.weighted_edges.get(clean_lemma, 0.0), 0.75)
+                    clean_rel = self._clean_term(lemma)
+                    if clean_rel and clean_rel != record.word:
+                        record.direct_links.add(clean_rel)
+                        record.weighted_edges[clean_rel] = max(record.weighted_edges.get(clean_rel, 0.0), 0.75)
 
         return record
 

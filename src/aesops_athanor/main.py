@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 from typing import Annotated
 
@@ -20,38 +19,53 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
 def get_controller(request: Request) -> LexemeController:
-    return request.app.state.controller  # type: ignore[no-any-return]
+    return request.app.state.controller
 
 
-def create_app(mongo_uri: str | None = None, db_name: str | None = None) -> FastAPI:
-    uri = mongo_uri or os.getenv("ATHANOR_MONGO_URI", "mongodb://localhost:27017")
-    database = db_name or os.getenv("ATHANOR_DB_NAME", "aesops_athanor")
+ControllerDep = Annotated[LexemeController, Depends(get_controller)]
 
+
+def create_app(
+    mongo_uri: str = "mongodb://localhost:27017",
+    db_name: str = "aesops_athanor",
+    controller_override: LexemeController | None = None,
+) -> FastAPI:
     app = FastAPI(
         title="Aesop's Athanor",
-        description="Phonetic, rhythmic, and semantic workbench for lyricists.",
+        description="Phonetic, Metrical, & Associative Rhyme Forge",
         version="0.1.0",
     )
 
-    client: MongoClient = MongoClient(uri)  # type: ignore[type-arg]
-    collection = client[database]["lexemes"]
-    engine = PhoneticEngine()
-    repository = MongoWordRepository(collection=collection, phonetic_engine=engine)
-    app.state.controller = LexemeController(repository=repository)
-
-    ControllerDep = Annotated[LexemeController, Depends(get_controller)]
+    if controller_override is not None:
+        app.state.controller = controller_override
+    else:
+        client: MongoClient = MongoClient(mongo_uri)
+        engine = PhoneticEngine(use_g2p_fallback=True)
+        repository = MongoWordRepository(collection=client[db_name]["lexemes"], phonetic_engine=engine)
+        app.state.controller = LexemeController(repository=repository)
 
     @app.get("/api/v1/lexemes/{word}", response_model=WordEntry)
-    def get_lexeme(word: str, ctrl: ControllerDep) -> WordEntry:
-        entry = ctrl.get_lexeme(word)
-        if not entry:
-            raise HTTPException(status_code=404, detail=f"Lexeme '{word}' not found.")
+    def get_lexeme(word: str, controller: ControllerDep) -> WordEntry:
+        entry = controller.inspect_word(word)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"Lexeme '{word}' not found in Athanor.")
         return entry
+
+    @app.post("/api/v1/lexemes/{word}/associations", response_model=WordEntry)
+    def add_lexeme_association(
+        word: str,
+        payload: AssociationRequest,
+        controller: ControllerDep,
+    ) -> WordEntry:
+        updated = controller.link_association(word=word, payload=payload)
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"Lexeme '{word}' not found in Athanor.")
+        return updated
 
     @app.get("/api/v1/search", response_model=GroupedSearchResponse)
     def search_lexemes(
-        ctrl: ControllerDep,
-        q: Annotated[str | None, Query(description="Compound query string")] = None,
+        controller: ControllerDep,
+        q: Annotated[str, Query(description="Compound query (#tag @texture 10 ~rhyme wild* -exclude)")] = "",
         rhyme_with: Annotated[str | None, Query()] = None,
         assonance_with: Annotated[str | None, Query()] = None,
         stress_mask: Annotated[str | None, Query()] = None,
@@ -62,7 +76,7 @@ def create_app(mongo_uri: str | None = None, db_name: str | None = None) -> Fast
         min_flow: Annotated[float | None, Query(ge=0.0, le=1.0)] = None,
         syllable_count: Annotated[int | None, Query(ge=1)] = None,
         group_by: Annotated[GroupByMode, Query()] = GroupByMode.NONE,
-        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        limit: Annotated[int, Query(ge=1, le=250)] = 60,
     ) -> GroupedSearchResponse:
         criteria = SearchCriteria(
             rhyme_with=rhyme_with,
@@ -77,22 +91,10 @@ def create_app(mongo_uri: str | None = None, db_name: str | None = None) -> Fast
             group_by=group_by,
             limit=limit,
         )
-        return ctrl.query_lexemes(q, criteria)
-
-    @app.post("/api/v1/lexemes/{word}/associations", response_model=WordEntry)
-    def add_association(
-        word: str,
-        payload: AssociationRequest,
-        ctrl: ControllerDep,
-    ) -> WordEntry:
-        updated = ctrl.add_association(word, payload)
-        if not updated:
-            raise HTTPException(status_code=404, detail=f"Lexeme '{word}' not found.")
-        return updated
+        return controller.query_lexemes(raw_q=q, criteria=criteria)
 
     if FRONTEND_DIR.exists():
-        app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
-        app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+        app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
 
     return app
 
