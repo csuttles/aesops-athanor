@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aesop's Athanor — Phonetic &amp; Associative Rhyme Forge</title>
+  <style>
+    :root {
+      --bg: #09090b;
+      --panel: #121215;
+      --card: #18181b;
+      --border: #27272a;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --emerald: #34d399;
+      --cyan: #22d3ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      padding: 0.75rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .brand { display: flex; align-items: center; gap: 0.75rem; }
+    .brand-title { color: var(--amber); font-weight: 700; letter-spacing: 0.06em; font-size: 1.05rem; }
+    .brand-sub { color: var(--muted); font-size: 0.75rem; }
+    .search-bar { display: flex; flex: 1; max-width: 720px; gap: 0.5rem; }
+    input, select, textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.45rem 0.65rem;
+      font-family: inherit;
+      font-size: 0.82rem;
+      width: 100%;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--amber); }
+    button {
+      cursor: pointer;
+      font-family: inherit;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 0.4rem 0.75rem;
+      font-size: 0.78rem;
+    }
+    button.primary {
+      background: var(--amber);
+      color: #09090b;
+      border-color: var(--amber);
+      font-weight: 700;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    .workbench {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 280px 1fr 300px;
+      min-height: calc(100vh - 58px);
+    }
+    @media (max-width: 1024px) {
+      .workbench { grid-template-columns: 1fr; }
+    }
+    aside, section {
+      padding: 1rem;
+      border-right: 1px solid var(--border);
+    }
+    aside:last-child { border-right: none; }
+    aside { background: rgba(18, 18, 21, 0.7); display: flex; flex-direction: column; gap: 1.1rem; }
+    h2 {
+      margin: 0 0 0.5rem 0;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--amber);
+    }
+    .field-stack { display: flex; flex-direction: column; gap: 0.5rem; }
+    .label-row { font-size: 0.75rem; color: var(--muted); display: flex; justify-content: space-between; }
+    .results-pane { overflow-y: auto; max-height: calc(100vh - 58px); display: flex; flex-direction: column; gap: 1rem; }
+    .status-bar { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); }
+    .cluster {
+      border: 1px solid var(--border);
+      background: var(--panel);
+      border-radius: 8px;
+      padding: 0.75rem;
+    }
+    .cluster-head {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.4rem;
+      margin-bottom: 0.65rem;
+      font-size: 0.75rem;
+    }
+    .cluster-title { color: var(--emerald); font-weight: 700; text-transform: uppercase; }
+    .word-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.6rem; }
+    .word-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.6rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.45rem;
+    }
+    .word-card:hover { border-color: var(--amber); }
+    .word-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
+    .word-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      font-weight: 700;
+      font-size: 0.92rem;
+      color: var(--text);
+      text-align: left;
+    }
+    .word-btn:hover { color: var(--amber); }
+    .pin-btn { padding: 0.15rem 0.45rem; font-size: 0.7rem; }
+    .pin-btn:hover { background: var(--amber); color: #09090b; border-color: var(--amber); }
+    .meta { font-size: 0.7rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0.45rem; }
+    .meta .stress { color: #fcd34d; }
+    .meta .tex { color: var(--cyan); }
+    .tags { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+    .tag {
+      font-size: 0.68rem;
+      padding: 0.15rem 0.4rem;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: #d4d4d8;
+    }
+    .tag:hover { border-color: var(--emerald); color: var(--emerald); }
+    .inspector {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      font-size: 0.78rem;
+    }
+    .inspector-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+    .inspector-word { font-size: 1rem; font-weight: 700; color: var(--amber); }
+    .phonemes { font-size: 0.7rem; color: var(--muted); }
+    .definition { color: var(--muted); font-style: italic; margin: 0; line-height: 1.4; }
+    .scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem; text-align: center; }
+    .score-box { background: var(--card); padding: 0.35rem; border-radius: 4px; font-size: 0.72rem; }
+    .bank-box {
+      min-height: 52px;
+      padding: 0.5rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+    .bank-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: var(--amber-soft);
+      border: 1px solid var(--amber);
+      color: #fde68a;
+      padding: 0.2rem 0.45rem;
+      border-radius: 4px;
+      font-size: 0.74rem;
+    }
+    .bank-chip button { background: none; border: none; padding: 0; color: inherit; font-weight: 700; }
+    textarea { min-height: 180px; resize: vertical; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-title">AESOP'S ATHANOR</span>
+      <span class="brand-sub">PHONETIC · METRICAL · ASSOCIATIVE FORGE</span>
+    </div>
+    <form id="search-form" class="search-bar">
+      <input id="query-input" type="text" placeholder="Try: #occult @plosive 10 ~candle wild* -exclude" />
+      <button type="submit" class="primary">DISTILL</button>
+    </form>
+  </header>
+
+  <main class="workbench">
+    <aside>
+      <div>
+        <h2>1. Phonetic Anchor</h2>
+        <div class="field-stack">
+          <input id="filter-rhyme" placeholder="Rhyme tail (~word)" />
+          <input id="filter-assonance" placeholder="Vowel skeleton (assonance)" />
+        </div>
+      </div>
+
+      <div>
+        <h2>2. Meter &amp; Stress Grid</h2>
+        <div class="field-stack">
+          <input id="filter-stress" placeholder="Mask: 10, 01, *10*, 1?0" />
+          <select id="filter-meter">
+            <option value="">Any Poetic Foot</option>
+            <option value="trochee">Trochee (10 · CAN-dle)</option>
+            <option value="iamb">Iamb (01 · oc-CULT)</option>
+            <option value="spondee">Spondee (11 · DEAD-LOCK)</option>
+            <option value="dactyl">Dactyl (100)</option>
+            <option value="anapest">Anapest (001)</option>
+            <option value="amphibrach">Amphibrach (010)</option>
+            <option value="amphimacer">Amphimacer (101)</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <h2>3. Vocal Texture</h2>
+        <div class="field-stack">
+          <select id="filter-texture">
+            <option value="">Any Dominant Articulation</option>
+            <option value="plosive">Plosive (P B T D K G · Percussion)</option>
+            <option value="fricative">Fricative (S Z F V SH · Hiss/Air)</option>
+            <option value="affricate">Affricate (CH JH · Punch)</option>
+            <option value="nasal">Nasal (M N NG · Hum)</option>
+            <option value="liquid">Liquid (L R · Legato Flow)</option>
+          </select>
+          <div class="label-row">
+            <span>Min Percussion</span>
+            <span id="perc-val">0</span>
+          </div>
+          <input id="filter-perc" type="range" min="0" max="1" step="0.1" value="0" />
+        </div>
+      </div>
+
+      <div>
+        <h2>4. Cluster View</h2>
+        <select id="filter-groupby">
+          <option value="vowel_skeleton">Group by Vowel Skeleton (Assonance)</option>
+          <option value="dominant_texture">Group by Vocal Texture</option>
+          <option value="meter_foot">Group by Meter Foot</option>
+          <option value="rhyme_tail">Group by Exact Rhyme Tail</option>
+          <option value="none">Flat List</option>
+        </select>
+      </div>
+
+      <button id="reset-btn" type="button">RESET FILTERS</button>
+    </aside>
+    <section class="results-pane">
+      <div class="status-bar">
+        <span><strong id="total-count">0</strong> lexemes distilled</span>
+        <span id="loading-indicator" style="color: var(--amber); display: none;">Querying Athanor...</span>
+      </div>
+      <div id="clusters-container" style="display: flex; flex-direction: column; gap: 1rem;"></div>
+    </section>
+
+    <aside>
+      <div id="inspector-card" class="inspector" style="display: none;">
+        <div class="inspector-head">
+          <span id="insp-word" class="inspector-word"></span>
+          <span id="insp-phonemes" class="phonemes"></span>
+        </div>
+        <p id="insp-def" class="definition"></p>
+        <div class="scores">
+          <div class="score-box">Perc: <strong id="insp-perc">0</strong></div>
+          <div class="score-box">Sib: <strong id="insp-sib">0</strong></div>
+          <div class="score-box">Flow: <strong id="insp-flow">0</strong></div>
+        </div>
+        <form id="tag-form" style="display: flex; gap: 0.35rem;">
+          <input id="new-tag-input" placeholder="Link #association..." />
+          <button type="submit" class="primary">+</button>
+        </form>
+      </div>
+
+      <div>
+        <div class="label-row" style="margin-bottom: 0.35rem;">
+          <h2 style="margin: 0;">Rhyme Bank</h2>
+          <button id="clear-bank-btn" type="button" style="padding: 0.1rem 0.45rem; font-size: 0.7rem;">Clear</button>
+        </div>
+        <div id="bank-container" class="bank-box"></div>
+      </div>
+
+      <div style="flex: 1; display: flex; flex-direction: column;">
+        <h2>Verse Scratchpad</h2>
+        <textarea id="scratchpad" placeholder="Draft bars here..."></textarea>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const state = athanorApp();
+
+    const els = {
+      form: document.getElementById('search-form'),
+      query: document.getElementById('query-input'),
+      rhyme: document.getElementById('filter-rhyme'),
+      assonance: document.getElementById('filter-assonance'),
+      stress: document.getElementById('filter-stress'),
+      meter: document.getElementById('filter-meter'),
+      texture: document.getElementById('filter-texture'),
+      perc: document.getElementById('filter-perc'),
+      percVal: document.getElementById('perc-val'),
+      groupBy: document.getElementById('filter-groupby'),
+      resetBtn: document.getElementById('reset-btn'),
+      total: document.getElementById('total-count'),
+      loading: document.getElementById('loading-indicator'),
+      clusters: document.getElementById('clusters-container'),
+      inspector: document.getElementById('inspector-card'),
+      inspWord: document.getElementById('insp-word'),
+      inspPhonemes: document.getElementById('insp-phonemes'),
+      inspDef: document.getElementById('insp-def'),
+      inspPerc: document.getElementById('insp-perc'),
+      inspSib: document.getElementById('insp-sib'),
+      inspFlow: document.getElementById('insp-flow'),
+      tagForm: document.getElementById('tag-form'),
+      newTag: document.getElementById('new-tag-input'),
+      bank: document.getElementById('bank-container'),
+      clearBank: document.getElementById('clear-bank-btn'),
+    };
+
+    function syncStateFromInputs() {
+      state.query = els.query.value;
+      state.filters.rhyme_with = els.rhyme.value.trim();
+      state.filters.assonance_with = els.assonance.value.trim();
+      state.filters.stress_mask = els.stress.value.trim();
+      state.filters.meter_foot = els.meter.value;
+      state.filters.dominant_texture = els.texture.value;
+      state.filters.min_percussive = Number(els.perc.value);
+      state.filters.group_by = els.groupBy.value;
+      els.percVal.textContent = els.perc.value;
+    }
+
+    function renderInspector() {
+      const entry = state.selected;
+      if (!entry) {
+        els.inspector.style.display = 'none';
+        return;
+      }
+      els.inspector.style.display = 'flex';
+      els.inspWord.textContent = entry.word;
+      els.inspPhonemes.textContent = (entry.phonetics.phonemes || []).join(' ');
+      els.inspDef.textContent = (entry.associations.definitions && entry.associations.definitions[0]) || 'No definition cached.';
+      els.inspPerc.textContent = entry.texture.percussive_score;
+      els.inspSib.textContent = entry.texture.sibilance_score;
+      els.inspFlow.textContent = entry.texture.flow_score;
+    }
+
+    function renderBank() {
+      els.bank.innerHTML = '';
+      state.bank.forEach((word) => {
+        const chip = document.createElement('span');
+        chip.className = 'bank-chip';
+        const label = document.createElement('span');
+        label.textContent = word;
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.textContent = '×';
+        removeBtn.onclick = () => {
+          state.bank = state.bank.filter((w) => w !== word);
+          renderBank();
+        };
+        chip.append(label, removeBtn);
+        els.bank.appendChild(chip);
+      });
+    }
+
+    function renderResults() {
+      els.total.textContent = state.total;
+      els.clusters.innerHTML = '';
+
+      Object.entries(state.groups || {}).forEach(([clusterName, items]) => {
+        const cluster = document.createElement('div');
+        cluster.className = 'cluster';
+
+        const head = document.createElement('div');
+        head.className = 'cluster-head';
+        head.innerHTML = `<span class="cluster-title">${clusterName}</span><span>${items.length} words</span>`;
+        cluster.appendChild(head);
+
+        const grid = document.createElement('div');
+        grid.className = 'word-grid';
+
+        items.forEach((entry) => {
+          const card = document.createElement('div');
+          card.className = 'word-card';
+
+          const top = document.createElement('div');
+          top.className = 'word-top';
+
+          const wordBtn = document.createElement('button');
+          wordBtn.type = 'button';
+          wordBtn.className = 'word-btn';
+          wordBtn.textContent = entry.word;
+          wordBtn.onclick = () => {
+            state.inspectWord(entry);
+            renderInspector();
+          };
+
+          const pinBtn = document.createElement('button');
+          pinBtn.type = 'button';
+          pinBtn.className = 'pin-btn';
+          pinBtn.textContent = '+ BANK';
+          pinBtn.onclick = () => {
+            state.pinWord(entry.word);
+            renderBank();
+          };
+
+          top.append(wordBtn, pinBtn);
+
+          const meta = document.createElement('div');
+          meta.className = 'meta';
+          meta.innerHTML = `<span class="stress">[${entry.phonetics.stress_pattern}] ${entry.phonetics.meter_foot}</span><span class="tex">${entry.texture.dominant_texture || ''}</span>`;
+
+          const tagsDiv = document.createElement('div');
+          tagsDiv.className = 'tags';
+          const allTags = [...(entry.associations.direct_links || []), ...(entry.associations.lateral_links || [])].slice(0, 6);
+          allTags.forEach((tag) => {
+            const tagBtn = document.createElement('button');
+            tagBtn.type = 'button';
+            tagBtn.className = 'tag';
+            tagBtn.textContent = `#${tag}`;
+            tagBtn.onclick = async () => {
+              const token = `#${tag}`;
+              if (!els.query.value.includes(token)) {
+                els.query.value = `${els.query.value} ${token}`.trim();
+                await executeSearch();
+              }
+            };
+            tagsDiv.appendChild(tagBtn);
+          });
+
+          card.append(top, meta, tagsDiv);
+          grid.appendChild(card);
+        });
+
+        cluster.appendChild(grid);
+        els.clusters.appendChild(cluster);
+      });
+    }
+
+    async function executeSearch() {
+      syncStateFromInputs();
+      els.loading.style.display = 'inline';
+      try {
+        await state.runSearch();
+        renderResults();
+      } finally {
+        els.loading.style.display = 'none';
+      }
+    }
+
+    els.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      executeSearch();
+    });
+
+    [els.rhyme, els.assonance, els.stress, els.meter, els.texture, els.perc, els.groupBy].forEach((el) => {
+      el.addEventListener('change', executeSearch);
+    });
+    els.perc.addEventListener('input', () => {
+      els.percVal.textContent = els.perc.value;
+    });
+
+    els.resetBtn.addEventListener('click', () => {
+      els.query.value = '';
+      els.rhyme.value = '';
+      els.assonance.value = '';
+      els.stress.value = '';
+      els.meter.value = '';
+      els.texture.value = '';
+      els.perc.value = '0';
+      els.percVal.textContent = '0';
+      els.groupBy.value = 'vowel_skeleton';
+      executeSearch();
+    });
+
+    els.tagForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      state.newTag = els.newTag.value;
+      await state.addCustomTag();
+      els.newTag.value = '';
+      renderInspector();
+      renderResults();
+    });
+
+    els.clearBank.addEventListener('click', () => {
+      state.bank = [];
+      renderBank();
+    });
+
+    executeSearch();
+  </script>
+</body>
+</html>
+
