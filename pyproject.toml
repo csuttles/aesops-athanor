@@ -44,6 +44,9 @@ pythonpath = ["src"]
 addopts = "-v --cov=aesops_athanor --cov-report=term-missing"
 filterwarnings = [
     "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning",
+    "ignore:The anyio\\.abc\\.BlockingPortal alias is deprecated.*:DeprecationWarning:starlette\\.testclient",
+    "ignore:'asyncio\\.get_event_loop_policy' is deprecated.*:DeprecationWarning:pytest_asyncio\\.plugin",
+    "ignore:codecs\\.open\\(\\) is deprecated.*:DeprecationWarning:g2p_en\\.g2p",
 ]
 
 [build-system]
